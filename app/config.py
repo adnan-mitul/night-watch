@@ -1,0 +1,28 @@
+"""Constants and provisional policies. Every ASSUMPTION from plan.md §15 that changes output lives here."""
+import os
+
+# A1: final decision when several rules match: "severity" (DECLINE > HOLD > APPROVE) or "first".
+DECISION_POLICY = os.environ.get("NW_DECISION_POLICY", "severity")
+# A2: reason codes for several matches: "all_dedupe_drop_none" | "all_raw" | "deciding_only".
+REASON_POLICY = os.environ.get("NW_REASON_POLICY", "all_dedupe_drop_none")
+
+MAX_BODY_BYTES = 2 * 1024 * 1024
+REQUEST_CEILING_S = 7.5          # a request never waits longer than this
+MONEY_WAIT_FOR_RULES_S = 7.0      # a money-out event never waits for compilation past arrival + this
+COMPILE_DEADLINE_S = 6.0          # ruleset compile deadline from arrival of SESSION_START / RULES_UPDATE
+LLM_CALL_TIMEOUT_S = float(os.environ.get("NW_LLM_TIMEOUT", "4.0"))
+LLM_MAX_CONCURRENCY = int(os.environ.get("NW_LLM_CONCURRENCY", "16"))
+
+DATA_DIR = os.environ.get("DATA_DIR", "./data")
+JOURNAL_ENABLED = os.environ.get("NW_JOURNAL", "1") == "1"
+
+COMPILER_VERSION = "c1"
+PROMPT_VERSION = "p1"
+REGISTRY_VERSION = "r1"
+
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+GROQ_BASE_URL = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+# Primary and secondary models are configurable; verify availability with tools/groq_check.py.
+GROQ_MODEL_A = os.environ.get("GROQ_MODEL_A", "openai/gpt-oss-120b")
+GROQ_MODEL_B = os.environ.get("GROQ_MODEL_B", "llama-3.3-70b-versatile")
+DUAL_COMPILE = os.environ.get("NW_DUAL_COMPILE", "1") == "1"
