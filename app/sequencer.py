@@ -13,7 +13,7 @@ def fingerprint(ev: dict) -> str:
     """Known fields only, received_at excluded (ASSUMPTION A4)."""
     core = {k: v for k, v in ev.items() if k != "received_at" and not k.startswith("_")}
     return hashlib.sha256(json.dumps(core, sort_keys=True, separators=(",", ":"),
-                                     ensure_ascii=False).encode()).hexdigest()
+                                     ensure_ascii=True).encode()).hexdigest()
 
 
 def err(status: int, code: str):

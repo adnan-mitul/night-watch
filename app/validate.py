@@ -21,8 +21,8 @@ DECISIONS = {"APPROVE", "HOLD", "DECLINE"}
 REASONS = {"ACCOUNT_TAKEOVER", "MULE_ACTIVITY", "SOCIAL_ENGINEERING_SCAM", "CARD_TESTING",
            "DORMANT_REACTIVATION", "NONE"}
 
-TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+06:00$")
-DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+TS_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+06:00", re.ASCII)
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 
 
 class VErr(Exception):
@@ -88,7 +88,7 @@ def _epoch(s: str) -> int:
 
 def _ts(obj, key):
     v = _get(obj, key)
-    if not is_str(v) or not TS_RE.match(v):
+    if not is_str(v) or not TS_RE.fullmatch(v):
         raise VErr(INVALID_FIELD)
     try:
         datetime.strptime(v[:19], "%Y-%m-%dT%H:%M:%S")
@@ -238,7 +238,7 @@ def _validate(o: dict) -> dict:
                     raise VErr(MISSING_FIELD)
                 fs = cp["first_seen"]
                 if fs is not None:
-                    if not is_str(fs) or not DATE_RE.match(fs):
+                    if not is_str(fs) or not DATE_RE.fullmatch(fs):
                         raise VErr(INVALID_FIELD)
                     try:
                         date.fromisoformat(fs)
@@ -258,8 +258,11 @@ def check_accounts(ev: dict, accounts: dict):
         acc = accounts.get(ev["account_id"])
         if acc is None:
             return "UNKNOWN_ACCOUNT"
-        if t == "TRANSFER" and ev["rail"] == "INTERNAL" and ev["counterparty"]["account_id"] not in accounts:
-            return "UNKNOWN_ACCOUNT"
+        if t == "TRANSFER" and ev["rail"] == "INTERNAL":
+            if ev["counterparty"]["account_id"] not in accounts:
+                return "UNKNOWN_ACCOUNT"
+            if ev["counterparty"]["account_id"] == ev["account_id"]:
+                return INVALID_FIELD  # PS §7.4: INTERNAL payee is "another" A- account
         if acc.customer_id != ev["customer"]["id"]:
             return INVALID_FIELD
     return None

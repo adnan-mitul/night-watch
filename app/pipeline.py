@@ -9,7 +9,7 @@ ACK = {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "action
 
 
 def dumps(obj) -> bytes:
-    return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return json.dumps(obj, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
 
 
 def _fmt(v):
