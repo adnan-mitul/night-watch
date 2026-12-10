@@ -168,14 +168,17 @@ def ir_to_ast(ir: dict, literals: dict, used: list, ints: list, windows: list, w
     if not isinstance(subj, dict):
         raise IRError("leaf without subject")
     kind = subj.get("kind")
-    if kind == "event_field":
-        fact = subj.get("path")
-        if fact not in EVENT_FIELDS:
-            fact = f"UNKNOWN:{fact}"
-    elif kind == "builtin":
-        fact = subj.get("name")
-        if fact not in BUILTINS:
-            raise IRError(f"unknown builtin {fact}")
+    if kind in ("event_field", "builtin"):
+        # models sometimes put a built-in under event_field or vice versa: resolve by name, not by kind
+        name = str(subj.get("path") or subj.get("name") or "")
+        if name in BUILTINS:
+            fact = name
+        elif name in EVENT_FIELDS:
+            fact = name
+        elif "event." + name in EVENT_FIELDS:
+            fact = "event." + name
+        else:
+            fact = f"UNKNOWN:{name}"
     elif kind == "feature":
         if subj.get("window_minutes") is not None:
             windows.append(subj.get("window_minutes"))
@@ -195,6 +198,8 @@ def ir_to_ast(ir: dict, literals: dict, used: list, ints: list, windows: list, w
         fact = f"UNKNOWN:{subj.get('description', '')}"
     else:
         raise IRError(f"unknown subject kind {kind}")
+    if fact.startswith("UNKNOWN:"):
+        warnings.append(f"leaf reads a fact not in the table ({fact[8:60]}): second opinion")
     raw = ir.get("value")
     if _has_enum(raw) and fact not in ENUM_FIELDS:
         raise IRError(f"enum value on {fact}: open-text values must come from quoted placeholders")

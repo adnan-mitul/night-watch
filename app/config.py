@@ -32,8 +32,8 @@ LLM_MAX_CONCURRENCY = int(os.environ.get("NW_LLM_CONCURRENCY", "16"))
 DATA_DIR = os.environ.get("DATA_DIR", "./data")
 JOURNAL_ENABLED = os.environ.get("NW_JOURNAL", "1") == "1"
 
-COMPILER_VERSION = "c1"
-PROMPT_VERSION = "p1"
+COMPILER_VERSION = "c2"
+PROMPT_VERSION = "p2"
 REGISTRY_VERSION = "r1"
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")

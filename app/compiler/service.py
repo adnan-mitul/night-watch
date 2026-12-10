@@ -235,6 +235,8 @@ class Compiler:
             for k, m in enumerate(models):
                 if ok and not ok[-1][1]:
                     break
+                if len(ok) >= 2 and canonical(ok[-1][0]["when"]) == canonical(ok[-2][0]["when"]):
+                    break  # two models agree
                 if ok and deadline - asyncio.get_running_loop().time() < 2.0:
                     break
                 try:

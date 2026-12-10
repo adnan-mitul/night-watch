@@ -188,7 +188,7 @@ KNOWN_KEYWORDS = set(EVENT_FIELDS) | set(BUILTINS) | set(FEATURE_BY_NAME)
 
 def render_catalog() -> str:
     """Compact catalog (token budget matters on rate-limited LLM tiers)."""
-    lines = ["EVENT FIELDS: " + ", ".join(EVENT_FIELDS),
+    lines = ["EVENT FIELDS (current event): " + "; ".join(f"{k} = {EVENT_FIELD_MEANING[k]}" for k in EVENT_FIELDS),
              "enums: rail NPSB|BEFTN|RTGS|INTERNAL; segment STUDENT|SALARIED|BUSINESS|ELDERLY|EXPAT_FAMILY|GENERAL; "
              "age_band 18-25|26-35|36-45|46-59|60+; entry_mode ONLINE|POS; verdict FRAUD|LEGIT",
              "BUILT-INS: account.balance (spendable balance before this event), txn.hour (Dhaka hour 0-23), "
