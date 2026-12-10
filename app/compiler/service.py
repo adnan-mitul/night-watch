@@ -171,6 +171,10 @@ class Compiler:
             else:
                 self.stats["failures"] += 1
                 print(f"[compiler] rule {m['id']} dropped: {res!r}", flush=True)
+        if meta and not rules:
+            # Every rule failed: the ruleset as a whole failed (RL §1.8). Ruleset.resolve() then keeps the
+            # previous rules for a RULES_UPDATE, or no rules for a SESSION_START. Partial success stays partial.
+            raise RuntimeError(f"all {len(meta)} rules failed to compile")
         return rules
 
     async def _compile_text(self, text: str, deadline: float) -> dict:

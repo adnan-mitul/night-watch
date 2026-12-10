@@ -309,3 +309,41 @@ def test_organizer_multi_match_policy(run):
         assert (b["decision"], b["reason_codes"], b["matched_rules"]) == \
             ("HOLD", ["DORMANT_REACTIVATION"], ["Q1", "Q2"])
     run(go())
+
+
+def test_fix_a_total_compile_failure_keeps_previous_rules(run):
+    """Every rule of a RULES_UPDATE fails to compile -> previous rules stay in force (RL §1.8).
+    The update's own default (JSON, no compile needed) is used. Partial success stays partial."""
+    async def go():
+        n = Night("SFA", {"A-1": 10000}, [("R-OLD", "old decline", AMT_GTE(1), "DECLINE", "MULE_ACTIVITY", False, False)])
+        c = n.client
+        await c.post(n.start)
+        # update whose texts are not in the cache and no LLM -> every rule fails
+        rs = {"version": "R-2", "default": {"decision": "APPROVE", "reason": "NONE"},
+              "rules": [{"id": "R-NEW1", "priority": 1, "enabled": True, "text": "uncompilable one"},
+                        {"id": "R-NEW2", "priority": 2, "enabled": True, "text": "uncompilable two"}]}
+        st, b = await c.post(n.ev("RULES_UPDATE", "2026-12-10T23:00:00+06:00", rules=rs))
+        assert st == 200 and b["decision"] == "ACK"
+        st, b = await c.post(n.transfer("2026-12-10T23:01:00+06:00", "A-1", "X-1", 100))
+        assert (b["decision"], b["matched_rules"]) == ("DECLINE", ["R-OLD"])
+        # partial: one compiles, one fails -> only the compiled one is live
+        n.compiler.inject("good hold", AMT_GTE(1), "HOLD", "CARD_TESTING", False, False)
+        rs3 = {"version": "R-3", "default": {"decision": "APPROVE", "reason": "NONE"},
+               "rules": [{"id": "R-GOOD", "priority": 1, "enabled": True, "text": "good hold"},
+                         {"id": "R-BAD", "priority": 2, "enabled": True, "text": "uncompilable three"}]}
+        await c.post(n.ev("RULES_UPDATE", "2026-12-10T23:02:00+06:00", rules=rs3))
+        st, b = await c.post(n.transfer("2026-12-10T23:03:00+06:00", "A-1", "X-1", 100))
+        assert (b["decision"], b["matched_rules"]) == ("HOLD", ["R-GOOD"])
+    run(go())
+
+
+def test_fix_a_total_failure_at_start_means_no_rules(run):
+    async def go():
+        n = Night("SFB", {"A-1": 10000}, [])
+        n.start["config"]["rules"]["rules"] = [{"id": "R-X", "priority": 1, "enabled": True, "text": "uncompilable"}]
+        c = n.client
+        st, b = await c.post(n.start)
+        assert st == 200 and b["decision"] == "ACK"
+        st, b = await c.post(n.transfer("2026-12-10T23:00:00+06:00", "A-1", "X-1", 100))
+        assert (b["decision"], b["reason_codes"], b["matched_rules"], b["facts"]) == ("APPROVE", ["NONE"], [], {})
+    run(go())
