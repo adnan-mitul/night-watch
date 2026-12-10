@@ -1,0 +1,15 @@
+# VPS variant: nginx on the host terminates TLS; the app listens only on localhost.
+services:
+  app:
+    build: .
+    container_name: nightwatch-app
+    restart: always
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - nwdata:/data
+    ports:
+      - "127.0.0.1:8090:8000"
+volumes:
+  nwdata:
