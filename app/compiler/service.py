@@ -30,19 +30,42 @@ class GroqClient:
         self.http = httpx.AsyncClient(timeout=config.LLM_CALL_TIMEOUT_S)
         self.sem = asyncio.Semaphore(config.LLM_MAX_CONCURRENCY)
         self.next_idx = 0
-        self.cooldown_until = [0.0] * len(self.keys)
+        self.cooldown: dict = {}       # (key index, model) -> loop time when usable again (rate limits are per model)
+        self.dead: dict = {}           # key index -> loop time (401/403: bad key for every model)
         self.uses = [0] * len(self.keys)
 
-    def _pick(self, now: float, tried: set):
+    def _free_at(self, i: int, model: str) -> float:
+        return max(self.cooldown.get((i, model), 0.0), self.dead.get(i, 0.0))
+
+    def _pick(self, now: float, model: str):
         n = len(self.keys)
         for step in range(n):
             i = (self.next_idx + step) % n
-            if i not in tried and self.cooldown_until[i] <= now:
+            if self._free_at(i, model) <= now:
                 self.next_idx = (i + 1) % n
                 return i
-        # every untried key is cooling down: use the one that frees up first
-        rest = [i for i in range(n) if i not in tried]
-        return min(rest, key=lambda i: self.cooldown_until[i]) if rest else None
+        return None
+
+    @staticmethod
+    def _secs(v: str | None) -> float:
+        """Parse Groq reset values like '48.42s', '2m52.8s', '120ms'."""
+        if not v:
+            return 0.0
+        total, num = 0.0, ""
+        i = 0
+        while i < len(v):
+            ch = v[i]
+            if ch.isdigit() or ch == ".":
+                num += ch
+            elif v.startswith("ms", i):
+                total += float(num or 0) / 1000
+                num = ""
+                i += 1
+            elif ch in "hms":
+                total += float(num or 0) * {"h": 3600, "m": 60, "s": 1}[ch]
+                num = ""
+            i += 1
+        return total
 
     async def complete_json(self, model: str, system: str, user: str, timeout: float) -> dict:
         if not self.keys:
@@ -52,17 +75,21 @@ class GroqClient:
         body = {"model": model, "temperature": 0, "max_tokens": 2500,
                 "response_format": {"type": "json_object"},
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
-        tried: set = set()
+        if model.startswith("openai/gpt-oss"):
+            body["reasoning_effort"] = "low"  # fewer tokens against the per-minute token limit, lower latency
         last = "no attempt"
         while True:
             now = loop.time()
             remaining = end - now
             if remaining < 0.3:
-                raise RuntimeError(f"groq: out of time ({last})")
-            i = self._pick(now, tried)
+                raise RuntimeError(f"groq {model}: out of time ({last})")
+            i = self._pick(now, model)
             if i is None:
-                raise RuntimeError(f"groq: all keys failed ({last})")
-            tried.add(i)
+                soonest = min(self._free_at(k, model) for k in range(len(self.keys)))
+                if soonest < end - 1.0:
+                    await asyncio.sleep(max(0.05, soonest - now))  # wait inside the deadline, then retry
+                    continue
+                raise RuntimeError(f"groq {model}: every key rate-limited ({last})")
             self.uses[i] += 1
             try:
                 async with self.sem:
@@ -71,24 +98,33 @@ class GroqClient:
                                              timeout=remaining)
             except httpx.HTTPError as e:
                 last = f"key #{i + 1}: {type(e).__name__}"
-                self.cooldown_until[i] = loop.time() + 5
+                self.cooldown[(i, model)] = loop.time() + 5
                 continue
             if r.status_code == 200:
+                # proactive: if this key/model is nearly out of tokens, rest it until the window resets
+                try:
+                    rem = int(r.headers.get("x-ratelimit-remaining-tokens", "999999"))
+                    if rem < config.LLM_TOKENS_PER_CALL:
+                        self.cooldown[(i, model)] = loop.time() + min(
+                            self._secs(r.headers.get("x-ratelimit-reset-tokens")), 90.0)
+                except ValueError:
+                    pass
                 return json.loads(r.json()["choices"][0]["message"]["content"])
             if r.status_code == 429:
+                wait = self._secs(r.headers.get("x-ratelimit-reset-tokens"))
                 try:
-                    wait = float(r.headers.get("retry-after", "10"))
+                    wait = max(wait, float(r.headers.get("retry-after", "0")))
                 except ValueError:
-                    wait = 10.0
-                self.cooldown_until[i] = loop.time() + min(max(wait, 1.0), 120.0)
+                    pass
+                self.cooldown[(i, model)] = loop.time() + min(max(wait, 1.0), 120.0)
             elif r.status_code in (401, 403):
-                self.cooldown_until[i] = loop.time() + 3600  # bad or revoked key
+                self.dead[i] = loop.time() + 3600  # bad or revoked key
             elif r.status_code >= 500:
-                self.cooldown_until[i] = loop.time() + 5
-            else:  # 400 etc.: the request itself is wrong; another key will not help
+                self.cooldown[(i, model)] = loop.time() + 5
+            else:  # 400/404: the request or model itself is wrong; another key will not help
                 raise RuntimeError(f"groq {r.status_code}: {r.text[:200]}")
             last = f"key #{i + 1}: HTTP {r.status_code}"
-            print(f"[groq] {last}, rotating", flush=True)
+            print(f"[groq] {model} {last}, rotating", flush=True)
 
 
 class Compiler:
@@ -182,11 +218,25 @@ class Compiler:
             raise RuntimeError("no LLM configured")
         masked, literals = mask_literals(text)
         t0 = time.monotonic()
-        jobs = [self._one(config.GROQ_MODEL_A, text, masked, literals, deadline, "")]
-        if config.DUAL_COMPILE and config.GROQ_MODEL_B:
-            jobs.append(self._one(config.GROQ_MODEL_B, text, masked, literals, deadline, FRAMING_B))
-        results = await asyncio.gather(*jobs, return_exceptions=True)
-        ok = [r for r in results if not isinstance(r, BaseException)]
+        models = [m for m in config.GROQ_MODELS if m]
+        if config.DUAL_COMPILE and len(models) >= 2:
+            # paid tier: two models in parallel, compare
+            jobs = [self._one(models[0], text, masked, literals, deadline, ""),
+                    self._one(models[1], text, masked, literals, deadline, FRAMING_B)]
+            results = await asyncio.gather(*jobs, return_exceptions=True)
+            ok = [r for r in results if not isinstance(r, BaseException)]
+        else:
+            # rate-limited tier: chain. Next model only if the previous failed or left warnings.
+            ok, results = [], []
+            for k, m in enumerate(models):
+                if ok and not ok[-1][1]:
+                    break
+                if ok and deadline - asyncio.get_running_loop().time() < 2.0:
+                    break
+                try:
+                    ok.append(await self._one(m, text, masked, literals, deadline, FRAMING_B if k else ""))
+                except Exception as e:
+                    results.append(e)
         if not ok:
             raise RuntimeError(f"all compiles failed: {results!r}")
         if len(ok) == 2 and canonical(ok[0][0]["when"]) != canonical(ok[1][0]["when"]):

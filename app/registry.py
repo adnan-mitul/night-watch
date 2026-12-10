@@ -187,15 +187,18 @@ KNOWN_KEYWORDS = set(EVENT_FIELDS) | set(BUILTINS) | set(FEATURE_BY_NAME)
 
 
 def render_catalog() -> str:
-    lines = ["EVENT FIELDS (read from the current event):"]
-    for k in EVENT_FIELDS:
-        lines.append(f"- {k}: {EVENT_FIELD_MEANING[k]}")
-    lines.append("BUILT-IN FACTS:")
-    for k, v in BUILTINS.items():
-        lines.append(f"- {k}: {v}")
-    lines.append("FEATURES (computed from the night's history; give the signature):")
+    """Compact catalog (token budget matters on rate-limited LLM tiers)."""
+    lines = ["EVENT FIELDS: " + ", ".join(EVENT_FIELDS),
+             "enums: rail NPSB|BEFTN|RTGS|INTERNAL; segment STUDENT|SALARIED|BUSINESS|ELDERLY|EXPAT_FAMILY|GENERAL; "
+             "age_band 18-25|26-35|36-45|46-59|60+; entry_mode ONLINE|POS; verdict FRAUD|LEGIT",
+             "BUILT-INS: account.balance (spendable balance before this event), txn.hour (Dhaka hour 0-23), "
+             "txn.geo_is_home (geo equals home geo), txn.amount_pct_of_monthly_avg (amount*100/avg monthly out), "
+             "counterparty.is_new (transfer to a payee never paid before), counterparty.first_seen_days (days since "
+             "first paid this payee), counterparty.confirmed_fraud (analysts confirmed payee as fraudster), "
+             "counterparty.mins_since_beneficiary_add (minutes since this payee was added as beneficiary)",
+             "FEATURES name|measure|events|key|filter|window|includes_current|field  (OUT4=TRANSFER,MFS_CASHOUT,CARD_TXN,BILL_PAY)"]
     for f in FEATURES:
-        lines.append(
-            f"- {f.name}: measure={f.measure}, events={sorted(f.events)}, key={f.key}, filter={f.filter}, "
-            f"window_minutes={f.window}, includes_current={'yes' if f.inc else 'no'}, field={f.field} :: {f.meaning}")
+        ev = "OUT4" if f.events == OUT4 else ",".join(sorted(f.events))
+        lines.append(f"{f.name}|{f.measure}|{ev}|{f.key}|{f.filter}|{f.window or '-'}|"
+                     f"{'yes' if f.inc else 'no'}|{f.field or '-'}")
     return "\n".join(lines)

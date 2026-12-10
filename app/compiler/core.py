@@ -93,6 +93,8 @@ def resolve_feature(sig: dict):
     if not cands:
         return None, None
     events = set(sig.get("events") or [])
+    if "OUT4" in events:
+        events = (events - {"OUT4"}) | set(OUT4)
     if events:
         exact = [f for f in cands if set(f.events) == events]
         if exact:

@@ -42,5 +42,10 @@ if GROQ_API_KEY and GROQ_API_KEY not in GROQ_API_KEYS:
 GROQ_BASE_URL = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
 # Primary and secondary models are configurable; verify availability with tools/groq_check.py.
 GROQ_MODEL_A = os.environ.get("GROQ_MODEL_A", "openai/gpt-oss-120b")
-GROQ_MODEL_B = os.environ.get("GROQ_MODEL_B", "llama-3.3-70b-versatile")
-DUAL_COMPILE = os.environ.get("NW_DUAL_COMPILE", "1") == "1"
+GROQ_MODEL_B = os.environ.get("GROQ_MODEL_B", "openai/gpt-oss-20b")
+GROQ_MODEL_C = os.environ.get("GROQ_MODEL_C", "qwen/qwen3.8-27b")
+GROQ_MODELS = [GROQ_MODEL_A, GROQ_MODEL_B, GROQ_MODEL_C]
+# Free tier = 8000 tokens/min per key per model: chain models instead of calling two at once.
+DUAL_COMPILE = os.environ.get("NW_DUAL_COMPILE", "0") == "1"
+# One compile call costs about 3.4k tokens (measured): rest a key/model when fewer remain this minute.
+LLM_TOKENS_PER_CALL = int(os.environ.get("NW_TOKENS_PER_CALL", "3500"))

@@ -24,7 +24,7 @@ ATO03 = {"all": [{"fact": "f.failed_logins_45m", "op": "gte", "value": 2},
 
 
 async def main():
-    r = httpx.get(f"{config.GROQ_BASE_URL}/models", headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"})
+    r = httpx.get(f"{config.GROQ_BASE_URL}/models", headers={"Authorization": f"Bearer {config.GROQ_API_KEYS[0]}"}, timeout=15)
     print("models status", r.status_code)
     if r.status_code == 200:
         ids = sorted(m["id"] for m in r.json().get("data", []))
