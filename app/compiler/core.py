@@ -192,8 +192,15 @@ def ir_to_ast(ir: dict, literals: dict, used: list, ints: list, windows: list, w
                 warnings.append(f"keyword_guess {guess} but the signature is not in the table")
         else:
             fact = name
-            if guess in FEATURE_BY_NAME and guess != name:
+            g = FEATURE_BY_NAME.get(guess)
+            r = FEATURE_BY_NAME[name]
+            same_but_inclusion = g is not None and g.signature()[:5] == r.signature()[:5]
+            if g is not None and guess != name and not same_but_inclusion:
                 warnings.append(f"keyword_guess {guess} != resolved {name}")
+            if r.filter == "amount_lte_100":
+                windows.append(("absorb", 100, "lte"))
+            elif r.filter == "amount_gte_10000":
+                windows.append(("absorb", 10000, "gte"))
     elif kind == "unknown":
         fact = f"UNKNOWN:{subj.get('description', '')}"
     else:
@@ -308,6 +315,8 @@ def build_rule(ir: dict, masked: str, literals: dict):
     for n in literals:
         if used.count(n) != 1:
             raise IRError(f"placeholder {n} used {used.count(n)} times (must be exactly once)")
+    absorbed = [w for w in windows if isinstance(w, tuple)]
+    windows = [w for w in windows if not isinstance(w, tuple)]
     toks = number_tokens(masked)
     pool = list(toks)
     for w in windows:  # a feature window must be stated in the text (never snapped)
@@ -319,6 +328,11 @@ def build_rule(ir: dict, masked: str, literals: dict):
         elif x in ints and x not in toks:
             raise IRError(f"integer {x} does not appear in the rule text")
     pc = phrase_counts(masked)
+    for _, num, op in absorbed:  # "card payments of 100 Taka or less" is part of the feature's filter
+        if num in pool:
+            pool.remove(num)
+        if pc.get(op):
+            pc[op] -= 1
     if "60+" in _values(when, []) and AGE60_RE.search(masked.lower()):
         if 60 in pool:
             pool.remove(60)
