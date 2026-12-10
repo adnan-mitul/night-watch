@@ -1,6 +1,20 @@
 """Constants and provisional policies. Every ASSUMPTION from plan.md §15 that changes output lives here."""
 import os
 
+
+def _load_dotenv(path=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")):
+    """Minimal .env loader (the file is git-ignored). Real environment variables win."""
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
 # A1: final decision when several rules match: "severity" (DECLINE > HOLD > APPROVE) or "first".
 DECISION_POLICY = os.environ.get("NW_DECISION_POLICY", "severity")
 # A2: reason codes for several matches: "all_dedupe_drop_none" | "all_raw" | "deciding_only".
