@@ -87,6 +87,11 @@ PHRASES = [
     ("contains_any", re.compile(r"\bcontains any of\b")),
     ("is_missing", re.compile(r"\bis missing or null\b")),
 ]
+# The current event counts only when the text says so (RL §1.7: exactly one keyword fits).
+INC_RE = re.compile(r"\b(?:including|counting|plus|includes)\s+(?:this|the\s+current)\b|\bif\s+it\s+qualifies\b"
+                    r"|\b(?:this|the\s+current)\s+(?:one|event|transfer|payment|cash-?out)?\s*(?:also\s+)?(?:counts|is\s+included|included)\b")
+EXC_RE = re.compile(r"\b(?:not\s+counting|excluding|without)\s+(?:this|the\s+current)\b"
+                    r"|\b(?:this|the\s+current)\s+(?:one|event|transfer|payment)?\s*(?:does\s+not|doesn't)\s+count\b")
 AGE60_RE = re.compile(r"\b60\s+or\s+(?:more|older|above)\b|\bat\s+least\s+60\b")
 
 
@@ -149,6 +154,9 @@ NUM_OPS = {"gt", "gte", "lt", "lte"}
 OPS = NUM_OPS | {"eq", "neq", "in", "not_in", "contains_any", "is_missing"}
 
 
+_TEXT = {"masked": ""}
+
+
 def ir_to_ast(ir: dict, literals: dict, used: list, ints: list, windows: list, warnings: list, depth=1):
     if depth > 6:
         raise IRError("nesting deeper than 5")
@@ -182,6 +190,12 @@ def ir_to_ast(ir: dict, literals: dict, used: list, ints: list, windows: list, w
     elif kind == "feature":
         if subj.get("window_minutes") is not None:
             windows.append(subj.get("window_minutes"))
+        inc = subj.get("includes_current", "unspecified")
+        low = _TEXT["masked"].lower()
+        if inc == "yes" and not INC_RE.search(low):
+            subj = dict(subj, includes_current="unspecified")
+        elif inc == "no" and not EXC_RE.search(low):
+            subj = dict(subj, includes_current="unspecified")
         name, e = resolve_feature(subj)
         guess = subj.get("keyword_guess")
         if e is not None:
@@ -310,6 +324,7 @@ def build_rule(ir: dict, masked: str, literals: dict):
     if not isinstance(ir, dict) or "condition" not in ir:
         raise IRError("missing condition")
     used, ints, windows, warnings = [], [], [], []
+    _TEXT["masked"] = masked
     when = ir_to_ast(ir["condition"], literals, used, ints, windows, warnings)
     # grounding: placeholders used exactly once each
     for n in literals:

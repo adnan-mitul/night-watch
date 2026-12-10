@@ -32,7 +32,7 @@ LLM_MAX_CONCURRENCY = int(os.environ.get("NW_LLM_CONCURRENCY", "64"))
 DATA_DIR = os.environ.get("DATA_DIR", "./data")
 JOURNAL_ENABLED = os.environ.get("NW_JOURNAL", "1") == "1"
 
-COMPILER_VERSION = "c4"
+COMPILER_VERSION = "c5"
 PROMPT_VERSION = "p2"
 REGISTRY_VERSION = "r1"
 
