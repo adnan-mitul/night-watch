@@ -19,24 +19,76 @@ def cache_key(text: str) -> str:
 
 
 class GroqClient:
-    def __init__(self):
+    """Groq chat-completions client with round-robin key rotation and per-key cooldown.
+
+    Keys come only from the environment (GROQ_API_KEYS, comma-separated, and/or GROQ_API_KEY).
+    Keys are never logged; logs name a key only by its position (#1, #2, ...).
+    """
+
+    def __init__(self, keys: list | None = None):
+        self.keys = list(keys if keys is not None else config.GROQ_API_KEYS)
         self.http = httpx.AsyncClient(timeout=config.LLM_CALL_TIMEOUT_S)
         self.sem = asyncio.Semaphore(config.LLM_MAX_CONCURRENCY)
+        self.next_idx = 0
+        self.cooldown_until = [0.0] * len(self.keys)
+        self.uses = [0] * len(self.keys)
+
+    def _pick(self, now: float, tried: set):
+        n = len(self.keys)
+        for step in range(n):
+            i = (self.next_idx + step) % n
+            if i not in tried and self.cooldown_until[i] <= now:
+                self.next_idx = (i + 1) % n
+                return i
+        # every untried key is cooling down: use the one that frees up first
+        rest = [i for i in range(n) if i not in tried]
+        return min(rest, key=lambda i: self.cooldown_until[i]) if rest else None
 
     async def complete_json(self, model: str, system: str, user: str, timeout: float) -> dict:
-        if not config.GROQ_API_KEY:
-            raise RuntimeError("GROQ_API_KEY not set")
+        if not self.keys:
+            raise RuntimeError("no Groq API key configured (GROQ_API_KEYS / GROQ_API_KEY)")
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
         body = {"model": model, "temperature": 0, "max_tokens": 2500,
                 "response_format": {"type": "json_object"},
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
-        async with self.sem:
-            r = await self.http.post(f"{config.GROQ_BASE_URL}/chat/completions", json=body,
-                                     headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"},
-                                     timeout=timeout)
-        if r.status_code != 200:
-            raise RuntimeError(f"groq {r.status_code}: {r.text[:200]}")
-        content = r.json()["choices"][0]["message"]["content"]
-        return json.loads(content)
+        tried: set = set()
+        last = "no attempt"
+        while True:
+            now = loop.time()
+            remaining = end - now
+            if remaining < 0.3:
+                raise RuntimeError(f"groq: out of time ({last})")
+            i = self._pick(now, tried)
+            if i is None:
+                raise RuntimeError(f"groq: all keys failed ({last})")
+            tried.add(i)
+            self.uses[i] += 1
+            try:
+                async with self.sem:
+                    r = await self.http.post(f"{config.GROQ_BASE_URL}/chat/completions", json=body,
+                                             headers={"Authorization": f"Bearer {self.keys[i]}"},
+                                             timeout=remaining)
+            except httpx.HTTPError as e:
+                last = f"key #{i + 1}: {type(e).__name__}"
+                self.cooldown_until[i] = loop.time() + 5
+                continue
+            if r.status_code == 200:
+                return json.loads(r.json()["choices"][0]["message"]["content"])
+            if r.status_code == 429:
+                try:
+                    wait = float(r.headers.get("retry-after", "10"))
+                except ValueError:
+                    wait = 10.0
+                self.cooldown_until[i] = loop.time() + min(max(wait, 1.0), 120.0)
+            elif r.status_code in (401, 403):
+                self.cooldown_until[i] = loop.time() + 3600  # bad or revoked key
+            elif r.status_code >= 500:
+                self.cooldown_until[i] = loop.time() + 5
+            else:  # 400 etc.: the request itself is wrong; another key will not help
+                raise RuntimeError(f"groq {r.status_code}: {r.text[:200]}")
+            last = f"key #{i + 1}: HTTP {r.status_code}"
+            print(f"[groq] {last}, rotating", flush=True)
 
 
 class Compiler:

@@ -35,6 +35,10 @@ PROMPT_VERSION = "p1"
 REGISTRY_VERSION = "r1"
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+# Several keys, comma-separated, used round-robin; a key that hits 429/401/5xx is cooled down and skipped.
+GROQ_API_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
+if GROQ_API_KEY and GROQ_API_KEY not in GROQ_API_KEYS:
+    GROQ_API_KEYS.append(GROQ_API_KEY)
 GROQ_BASE_URL = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
 # Primary and secondary models are configurable; verify availability with tools/groq_check.py.
 GROQ_MODEL_A = os.environ.get("GROQ_MODEL_A", "openai/gpt-oss-120b")
