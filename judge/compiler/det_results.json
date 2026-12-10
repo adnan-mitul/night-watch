@@ -1,0 +1,302 @@
+[
+ {
+  "name": "outcome: baseline",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: word 'frozen' in condition sets freeze",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: word 'freeze' in condition (undefined fact) sets freeze",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: quoted outcome words are masked",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: 'holds' in condition -> decision None, falls back to model (acceptable)",
+  "ok": false,
+  "detail": "got={'decision': 'DECLINE', 'reason': 'MULE_ACTIVITY', 'freeze': False, 'stop': False}"
+ },
+ {
+  "name": "outcome: do not check any further rules",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: curly apostrophe",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: 'check no further rules' (form varies)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: 'no further rules are checked'",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: 'keep on checking the rest'",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: 'the rest should keep being checked'",
+  "ok": false,
+  "detail": "got={'decision': 'APPROVE', 'reason': 'NONE', 'freeze': False, 'stop': None}"
+ },
+ {
+  "name": "outcome: 'approved'",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: 'on hold'",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: outcome first",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: reason words inside condition -> None, falls back to model (acceptable)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: Freeze first",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: 'stop' in condition",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "outcome: 'declined' in condition -> None, falls back to model (acceptable)",
+  "ok": false,
+  "detail": "got={'decision': 'APPROVE', 'reason': 'NONE', 'freeze': False, 'stop': False}"
+ },
+ {
+  "name": "mask: curly + straight",
+  "ok": true,
+  "detail": "{'S1': 'Cash', 'S2': 'নগদ'}"
+ },
+ {
+  "name": "mask: mixed curly-open/straight-close quote",
+  "ok": true,
+  "detail": "masked='memo is ⟦S1⟧ and amount is 5 or more' table={'S1': 'Cash'}"
+ },
+ {
+  "name": "mask: empty string literal",
+  "ok": true,
+  "detail": "{'S1': ''}"
+ },
+ {
+  "name": "mask: typed string literal",
+  "ok": true,
+  "detail": "{'S1': '7000'} []"
+ },
+ {
+  "name": "numbers: 'amount is -5 or more'",
+  "ok": true,
+  "detail": "got=[-5]"
+ },
+ {
+  "name": "numbers: 'amount is 9223372036854775808 or more'",
+  "ok": true,
+  "detail": "got=[9223372036854775808]"
+ },
+ {
+  "name": "numbers: 'aged 60 or more'",
+  "ok": false,
+  "detail": "got=[60]"
+ },
+ {
+  "name": "numbers: 'in the 45-minute window, 2 or more'",
+  "ok": true,
+  "detail": "got=[45, 2]"
+ },
+ {
+  "name": "numbers: 'balance is less than -100000000000000000000.'",
+  "ok": true,
+  "detail": "got=[-100000000000000000000]"
+ },
+ {
+  "name": "numbers: 'hour is 0'",
+  "ok": true,
+  "detail": "got=[0]"
+ },
+ {
+  "name": "phrase: 'aged 60 or more' counted as gte phrase (enum!)",
+  "ok": false,
+  "detail": "{'lte': 0, 'gte': 1, 'gt': 0, 'lt': 0, 'neq': 0, 'not': 0, 'in': 0, 'not_in': 0, 'contains_any': 0, 'is_missing': 0}"
+ },
+ {
+  "name": "resolve: failed logins 50m -> UNKNOWN",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "resolve: failed logins 25m -> f.failed_25m",
+  "ok": true,
+  "detail": "got=('f.failed_25m', None)"
+ },
+ {
+  "name": "resolve: failed logins by DEVICE 45m -> not in table",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "resolve: cash-outs of same CUSTOMER 10m (table only has account) -> not in table",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "resolve: cash-outs of same ACCOUNT 60m (table only has customer) -> not in table",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "resolve: out_sum 30m counting this one -> _inc",
+  "ok": true,
+  "detail": "got=('f.out_sum_30m_inc', None)"
+ },
+ {
+  "name": "resolve: out_sum 60m counting this one -> not in table",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "resolve: payee distinct senders 60m counting this one -> senders_to_cp_60m",
+  "ok": true,
+  "detail": "got=('f.senders_to_cp_60m', None)"
+ },
+ {
+  "name": "resolve: payee distinct senders 30m NOT counting this one -> not in table (cp_senders_30m includes current)",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "resolve: card max 30m counting this one -> not in table",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "resolve: sum of card payments same card 30m -> not in table",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "resolve: outgoing count 10m keyed by CUSTOMER -> not in table",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "resolve: latest memo of transfers keyed by customer -> not in table",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "resolve: distinct devices among logins of same customer 60m -> devices_60m",
+  "ok": true,
+  "detail": "got=('f.devices_60m', None)"
+ },
+ {
+  "name": "resolve: distinct DEVICES among logins of same DEVICE 60m (field mismatch) -> not in table",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "resolve: since latest failed login keyed by DEVICE -> not in table",
+  "ok": true,
+  "detail": "got=(None, None)"
+ },
+ {
+  "name": "grounding: window 50 snapped to 45 is rejected",
+  "ok": true,
+  "detail": "window 45 minutes does not appear in the rule text"
+ },
+ {
+  "name": "grounding: invented integer 3 rejected",
+  "ok": true,
+  "detail": "integer 3 does not appear in the rule text"
+ },
+ {
+  "name": "grounding: free string smuggled via {'enum':...} on non-enum field is rejected",
+  "ok": true,
+  "detail": "enum value on event.memo: open-text values must come from quoted placeholders"
+ },
+ {
+  "name": "enum: SWIFT rejected",
+  "ok": true,
+  "detail": "'SWIFT' is not a value of event.rail"
+ },
+ {
+  "name": "depth: 7 levels rejected",
+  "ok": true,
+  "detail": "nesting deeper than 5"
+ },
+ {
+  "name": "OUT4 -> f.out_count_15m",
+  "ok": true,
+  "detail": "f.out_count_15m"
+ },
+ {
+  "name": "selection: correct 'aged 60 or more' IR has no more warnings than the wrong one",
+  "ok": true,
+  "detail": "correct warnings=[] wrong warnings=[]"
+ },
+ {
+  "name": "typed: is_new eq number 1 keeps int",
+  "ok": true,
+  "detail": "{'fact': 'counterparty.is_new', 'op': 'eq', 'value': 1}"
+ },
+ {
+  "name": "typed: 'the number 1' compiled as true is detected (warning or error)",
+  "ok": true,
+  "detail": "warnings=['numbers not used: [1]']"
+ },
+ {
+  "name": "typed: string \"7000\" compiled as int rejected",
+  "ok": true,
+  "detail": "placeholder S1 used 0 times (must be exactly once)"
+ },
+ {
+  "name": "outcome: model freeze=true ignored when text never says freeze",
+  "ok": true,
+  "detail": "{'decision': 'DECLINE', 'reason': 'MULE_ACTIVITY', 'stop': False, 'freeze': False}"
+ },
+ {
+  "name": "ops: eq with list value rejected/warned",
+  "ok": true,
+  "detail": "eq cannot take a list"
+ },
+ {
+  "name": "scope: misplaced 'not' (over one leaf instead of the group) is detected",
+  "ok": false,
+  "detail": "warnings=[]"
+ },
+ {
+  "name": "grounding: dropped literal rejected",
+  "ok": true,
+  "detail": "placeholder S2 used 0 times (must be exactly once)"
+ },
+ {
+  "name": "mask: user text containing a raw ⟦S1⟧ token collides with real placeholder",
+  "ok": true,
+  "detail": "masked='If the memo is [S1] or ⟦S1⟧, hold it as mule activity and keep checking the rest.' lits={'S1': 'x'}"
+ }
+]

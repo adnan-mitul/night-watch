@@ -21,9 +21,9 @@ DECISION_POLICY = os.environ.get("NW_DECISION_POLICY", "severity")
 REASON_POLICY = os.environ.get("NW_REASON_POLICY", "all_dedupe_drop_none")
 
 MAX_BODY_BYTES = 2 * 1024 * 1024
-REQUEST_CEILING_S = 7.5          # a request never waits longer than this
-MONEY_WAIT_FOR_RULES_S = 7.0      # a money-out event never waits for compilation past arrival + this
-COMPILE_DEADLINE_S = 6.0          # ruleset compile deadline from arrival of SESSION_START / RULES_UPDATE
+REQUEST_CEILING_S = 7.2          # a request never waits longer than this (grader limit 8 s incl. network)
+MONEY_WAIT_FOR_RULES_S = 6.0      # a money-out event never waits for compilation past arrival + this
+COMPILE_DEADLINE_S = 25.0         # LLM budget from arrival; the compile keeps going after a money event stops waiting
 LLM_CALL_TIMEOUT_S = float(os.environ.get("NW_LLM_TIMEOUT", "4.0"))
 LLM_MAX_CONCURRENCY = int(os.environ.get("NW_LLM_CONCURRENCY", "16"))
 

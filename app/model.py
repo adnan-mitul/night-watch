@@ -48,21 +48,31 @@ class Ruleset:
         return self.fixed is not None or (self.future is not None and self.future.done())
 
     def resolve(self) -> list:
-        """Freeze the rules this session will use for this ruleset."""
-        if self.fixed is None:
+        """Rules for the event being processed now.
+
+        Once the compile finishes successfully its result is fixed for good. While it is still running
+        (a money event waited as long as it can), the fallback is used for that event only, so later
+        events pick up the compiled rules as soon as they exist.
+        """
+        if self.fixed is not None:
+            return self.fixed
+        if self.future is not None and self.future.done():
             result = None
-            if self.future is not None and self.future.done() and not self.future.cancelled() \
-                    and self.future.exception() is None:
+            if not self.future.cancelled() and self.future.exception() is None:
                 result = self.future.result()
-            if result is None:  # total failure or not done in time
-                if self.fallback is not None:
-                    result = list(self.fallback)
-                elif self.prev is not None:
-                    result = list(self.prev.resolve())
-                else:
-                    result = []
-            self.fixed = result
-        return self.fixed
+            if result is not None:
+                self.fixed = result
+                return result
+            self.fixed = self._fallback()  # compile failed for good
+            return self.fixed
+        return self._fallback()
+
+    def _fallback(self) -> list:
+        if self.fallback is not None:
+            return list(self.fallback)
+        if self.prev is not None:
+            return list(self.prev.resolve())
+        return []
 
 
 @dataclass

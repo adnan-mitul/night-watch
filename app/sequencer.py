@@ -103,7 +103,9 @@ class Store:
             if slot is not None and slot.state == "PENDING":
                 ev = slot.clean
                 if needs_rules(s, ev) and not s.ruleset.ready():
-                    limit = min(s.ruleset.deadline, slot.arrival + config.MONEY_WAIT_FOR_RULES_S)
+                    # bound the wait by the OLDEST request queued behind it, so nobody passes the 8 s limit
+                    oldest = min(x.arrival for x in s.slots.values() if x.state == "PENDING")
+                    limit = min(s.ruleset.deadline, oldest + config.MONEY_WAIT_FOR_RULES_S)
                     if loop.time() < limit:
                         rs = s.ruleset
                         if not rs.armed and rs.future is not None:

@@ -2,20 +2,24 @@
 import json
 import re
 
-from ..registry import BUILTINS, ENUM_FIELDS, EVENT_FIELDS, FEATURES, OUT4
+from ..registry import BUILTINS, ENUM_FIELDS, EVENT_FIELDS, FEATURE_BY_NAME, FEATURES, OUT4
 
-QUOTE_RE = re.compile(r'"([^"]*)"|“([^”]*)”')
+QUOTE_RE = re.compile(r'["“]([^"“”]*)["”]')
 NUM_RE = re.compile(r"(?<![\w.⟦])-?\d+(?![\w⟧])")
 AGE_RE = re.compile(r"\b(18-25|26-35|36-45|46-59)\b|\b60\s*\+")
 
 
 def mask_literals(text: str):
-    """Replace quoted literals by ⟦S1⟧... and return (masked_text, {"S1": literal})."""
+    """Replace quoted literals by ⟦S1⟧... and return (masked_text, {"S1": literal}).
+
+    Any pre-existing ⟦ ⟧ brackets in the text are neutralised first so they cannot collide with placeholders.
+    """
+    text = text.replace("⟦", "[").replace("⟧", "]")
     table = {}
 
     def repl(m):
         n = f"S{len(table) + 1}"
-        table[n] = m.group(1) if m.group(1) is not None else m.group(2)
+        table[n] = m.group(1)
         return f"⟦{n}⟧"
 
     return QUOTE_RE.sub(repl, text), table
@@ -26,6 +30,12 @@ def number_tokens(masked: str) -> list[int]:
     return [int(x) for x in NUM_RE.findall(stripped)]
 
 
+# Outcome phrases (RL §1.7): "approve it · hold it (for the analysts) · decline it"; the form may vary.
+DECISION_STRICT = {
+    "APPROVE": re.compile(r"\bapprove\s+it\b|\bit\s+(?:should|must|will|shall)?\s*(?:be\s+)?approved\b"),
+    "HOLD": re.compile(r"\bhold\s+it\b|\bit\s+(?:should|must|will|shall)?\s*(?:be\s+)?held\b"),
+    "DECLINE": re.compile(r"\bdecline\s+it\b|\bit\s+(?:should|must|will|shall)?\s*(?:be\s+)?declined\b"),
+}
 DECISION_PATTERNS = {
     "APPROVE": re.compile(r"\bapprov\w*"),
     "HOLD": re.compile(r"\b(hold|holds|holding|held)\b"),
@@ -39,21 +49,27 @@ REASON_PATTERNS = {
     "DORMANT_REACTIVATION": re.compile(r"dormant[\s-]+reactivation"),
     "NONE": re.compile(r"no[\s-]+fraud[\s-]+reason"),
 }
-STOP_RE = re.compile(r"\b(do\s+not|don['’]?t|dont)\s+check\s+any\s+further")
-CONT_RE = re.compile(r"\bkeep\s+checking\b")
-FREEZE_RE = re.compile(r"\bfr(ee|o)z\w*")
+STOP_RE = re.compile(r"\b(?:do\s+not|don['’]?t|dont|never|no\s+need\s+to)\s+(?:check|evaluate|look\s+at)\s+(?:any\s+)?(?:further|more|other|later)\b"
+                     r"|\bcheck\s+no\s+(?:further|more|other)\b|\bno\s+further\s+rules\b")
+CONT_RE = re.compile(r"\b(?:keep|carry\s+on|continue)\s+(?:on\s+)?checking\b")
+# "and freeze the account" (RL §1.7). Only the outcome phrase counts; condition words like "frozen" do not.
+FREEZE_RE = re.compile(r"\bfreez\w*\s+(?:the\s+|their\s+|this\s+|that\s+)?(?:customer['’]s\s+)?account\b")
+
+
+def _one_of(patterns: dict, low: str):
+    hits = [k for k, p in patterns.items() if p.search(low)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def extract_outcome(masked: str):
     """Deterministic outcome from the fixed outcome vocabulary (RL §1.7). None fields = ambiguous."""
     low = masked.lower()
-    decs = [d for d, p in DECISION_PATTERNS.items() if p.search(low)]
-    reas = [r for r, p in REASON_PATTERNS.items() if p.search(low)]
+    decision = _one_of(DECISION_STRICT, low) or _one_of(DECISION_PATTERNS, low)
     stop = STOP_RE.search(low) is not None
     cont = CONT_RE.search(low) is not None
     return {
-        "decision": decs[0] if len(decs) == 1 else None,
-        "reason": reas[0] if len(reas) == 1 else None,
+        "decision": decision,
+        "reason": _one_of(REASON_PATTERNS, low),
         "freeze": FREEZE_RE.search(low) is not None,
         "stop": True if (stop and not cont) else False if (cont and not stop) else None,
     }
@@ -71,6 +87,7 @@ PHRASES = [
     ("contains_any", re.compile(r"\bcontains any of\b")),
     ("is_missing", re.compile(r"\bis missing or null\b")),
 ]
+AGE60_RE = re.compile(r"\b60\s+or\s+(?:more|older|above)\b|\bat\s+least\s+60\b")
 
 
 def phrase_counts(masked: str) -> dict:
@@ -84,50 +101,39 @@ def phrase_counts(masked: str) -> dict:
 # --------------------------------------------------------------- signature resolution
 
 def resolve_feature(sig: dict):
-    """Return (keyword | None, error | None). None keyword with no error = UNKNOWN (no such window/measure)."""
+    """Return (keyword | None, error | None).
+
+    keyword None + error None = UNKNOWN: the described feature is not in the table (RL §1.6 item 5), so it reads
+    as missing. Every stated attribute must match exactly; nothing is snapped to a nearby keyword.
+    error = genuinely ambiguous signature (several rows fit) -> retry.
+    """
     measure = sig.get("measure")
     window = sig.get("window_minutes")
     if measure in ("latest", "since"):
         window = None
     cands = [f for f in FEATURES if f.measure == measure and f.window == window]
-    if not cands:
-        return None, None
     events = set(sig.get("events") or [])
     if "OUT4" in events:
         events = (events - {"OUT4"}) | set(OUT4)
     if events:
-        exact = [f for f in cands if set(f.events) == events]
-        if exact:
-            cands = exact
-        else:
-            return None, f"no feature with events {sorted(events)} among {[f.name for f in cands]}"
+        cands = [f for f in cands if set(f.events) == events]
     flt = sig.get("filter") or "none"
-    c2 = [f for f in cands if f.filter == flt]
-    if not c2:
-        return None, f"no feature with filter {flt} among {[f.name for f in cands]}"
-    cands = c2
+    cands = [f for f in cands if f.filter == flt]
     field = sig.get("field")
-    if field and len(cands) > 1:
-        c2 = [f for f in cands if f.field == field]
-        if c2:
-            cands = c2
+    if field not in (None, "null", ""):
+        cands = [f for f in cands if f.field is None and measure == "count" or f.field == field]
     key = sig.get("key")
-    if key and len(cands) > 1:
-        c2 = [f for f in cands if f.key == key]
-        if c2:
-            cands = c2
-    if key and len(cands) == 1 and cands[0].key != key:
-        if {key, cands[0].key} != {"account", "customer"}:
-            return None, f"key {key} does not match {cands[0].name} (key {cands[0].key})"
+    if key:
+        cands = [f for f in cands if f.key == key]
     inc = sig.get("includes_current", "unspecified")
-    if len(cands) > 1:
-        if inc == "yes":
-            c2 = [f for f in cands if f.inc]
-        elif inc == "no":
-            c2 = [f for f in cands if not f.inc]
-        else:
-            c2 = [f for f in cands if not f.inc] or cands
-        cands = c2 or cands
+    if inc == "yes":
+        cands = [f for f in cands if f.inc]
+    elif inc == "no":
+        cands = [f for f in cands if not f.inc]
+    elif len(cands) > 1:
+        cands = [f for f in cands if not f.inc] or cands
+    if not cands:
+        return None, None
     if len(cands) == 1:
         return cands[0].name, None
     return None, f"ambiguous: {[f.name for f in cands]}"
@@ -179,15 +185,22 @@ def ir_to_ast(ir: dict, literals: dict, used: list, ints: list, windows: list, w
             raise IRError(f"feature signature problem: {e}")
         if name is None:
             fact = f"UNKNOWN:feature({subj.get('measure')},{subj.get('window_minutes')})"
+            if guess in FEATURE_BY_NAME:
+                warnings.append(f"keyword_guess {guess} but the signature is not in the table")
         else:
             fact = name
-            if guess and guess != name:
+            if guess in FEATURE_BY_NAME and guess != name:
                 warnings.append(f"keyword_guess {guess} != resolved {name}")
     elif kind == "unknown":
         fact = f"UNKNOWN:{subj.get('description', '')}"
     else:
         raise IRError(f"unknown subject kind {kind}")
-    value = conv_value(ir.get("value"), literals, used, ints, op)
+    raw = ir.get("value")
+    if _has_enum(raw) and fact not in ENUM_FIELDS:
+        raise IRError(f"enum value on {fact}: open-text values must come from quoted placeholders")
+    value = conv_value(raw, literals, used, ints, op)
+    if op in ("eq", "neq") and isinstance(value, list):
+        raise IRError(f"{op} cannot take a list")
     if op in NUM_OPS and not (type(value) is int):
         warnings.append(f"{op} with non-integer value")
     if op in ("in", "not_in", "contains_any") and not isinstance(value, list):
@@ -198,6 +211,34 @@ def ir_to_ast(ir: dict, literals: dict, used: list, ints: list, windows: list, w
             if type(v) is str and v not in ENUM_FIELDS[fact]:
                 raise IRError(f"{v!r} is not a value of {fact}")
     return {"fact": fact, "op": op, "value": value}
+
+
+def _has_enum(v) -> bool:
+    if not isinstance(v, dict):
+        return False
+    if "enum" in v:
+        return True
+    return isinstance(v.get("list"), list) and any(_has_enum(e) for e in v["list"])
+
+
+def _has_unknown(ast) -> bool:
+    if "all" in ast or "any" in ast:
+        return any(_has_unknown(c) for c in ast.get("all", ast.get("any", [])))
+    if "not" in ast:
+        return _has_unknown(ast["not"])
+    return str(ast.get("fact", "")).startswith("UNKNOWN:")
+
+
+def _values(ast, out):
+    if "all" in ast or "any" in ast:
+        for c in ast.get("all", ast.get("any", [])):
+            _values(c, out)
+    elif "not" in ast:
+        _values(ast["not"], out)
+    else:
+        v = ast.get("value")
+        out.extend(v if isinstance(v, list) else [v])
+    return out
 
 
 def conv_value(v, literals, used, ints, op):
@@ -264,15 +305,23 @@ def build_rule(ir: dict, masked: str, literals: dict):
             raise IRError(f"placeholder {n} used {used.count(n)} times (must be exactly once)")
     toks = number_tokens(masked)
     pool = list(toks)
-    for x in ints + [w for w in windows if type(w) is int]:
+    for w in windows:  # a feature window must be stated in the text (never snapped)
+        if type(w) is not int or w not in toks:
+            raise IRError(f"window {w!r} minutes does not appear in the rule text")
+    for x in ints + windows:
         if x in pool:
             pool.remove(x)
         elif x in ints and x not in toks:
             raise IRError(f"integer {x} does not appear in the rule text")
-    if pool:
+    pc = phrase_counts(masked)
+    if "60+" in _values(when, []) and AGE60_RE.search(masked.lower()):
+        if 60 in pool:
+            pool.remove(60)
+        if pc.get("gte"):
+            pc["gte"] -= 1
+    if pool and not _has_unknown(when):
         warnings.append(f"numbers not used: {pool}")
     # soft: phrase counts vs ops
-    pc = phrase_counts(masked)
     oc = count_ops(when)
     for op, n in pc.items():
         if n and oc.get(op, 0) != n:
@@ -289,7 +338,10 @@ def build_rule(ir: dict, masked: str, literals: dict):
         else:
             outcome[k] = mo.get(k)
             warnings.append(f"outcome {k} taken from model")
-    outcome["freeze"] = bool(det["freeze"]) if det["freeze"] else bool(mo.get("freeze", False))
+    # freeze is said only as "freeze the account"; not said means false (RL §1.2) - the model never decides it
+    outcome["freeze"] = bool(det["freeze"])
+    if mo.get("freeze") is not None and bool(mo.get("freeze")) != outcome["freeze"]:
+        warnings.append("model freeze overridden by text")
     if outcome["decision"] not in ("APPROVE", "HOLD", "DECLINE"):
         raise IRError("no decision")
     if outcome["reason"] not in REASON_PATTERNS:

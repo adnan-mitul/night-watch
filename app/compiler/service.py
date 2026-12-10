@@ -239,12 +239,16 @@ class Compiler:
                     results.append(e)
         if not ok:
             raise RuntimeError(f"all compiles failed: {results!r}")
-        if len(ok) == 2 and canonical(ok[0][0]["when"]) != canonical(ok[1][0]["when"]):
-            print(f"[compiler] A/B disagree on: {text[:120]!r}", flush=True)
-        # choose: agreement -> A; disagreement -> fewer warnings, tie -> A (first in list)
-        best = min(ok, key=lambda r: len(r[1]))
-        if len(ok) == 2 and len(ok[0][1]) == len(ok[1][1]):
-            best = ok[0]
+        # choose: two results that agree win; else fewest warnings; tie -> earlier (stronger) model
+        best = None
+        sigs = [canonical(r[0]["when"]) + json.dumps([r[0][k] for k in ("decision", "reason", "freeze", "stop")])
+                for r in ok]
+        for a in range(len(ok)):
+            for b in range(a + 1, len(ok)):
+                if best is None and sigs[a] == sigs[b]:
+                    best = ok[a]
+        if best is None:
+            best = min(ok, key=lambda r: len(r[1]))  # min() keeps the first on ties
         rule, warnings = best
         if warnings:
             print(f"[compiler] warnings {warnings} for {text[:80]!r}", flush=True)

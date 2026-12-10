@@ -163,8 +163,9 @@ def _validate(o: dict) -> dict:
     }
     if _epoch(ev["received_at"]) < _epoch(ev["ts"]):
         raise VErr(INVALID_FIELD)  # PS §7.2 guarantees received_at >= ts on valid events
-    if (ev["seq"] == 1) != (t == "SESSION_START"):
+    if t == "SESSION_START" and ev["seq"] != 1:
         raise VErr(INVALID_FIELD)  # PS §6: seq 1 is always SESSION_START
+    # another type with seq 1 reaches the sequencer: seq 1 is already held -> 409 PAYLOAD_MISMATCH
 
     if t == "SESSION_START":
         c = _obj(o, "config")
