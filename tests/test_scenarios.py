@@ -282,3 +282,30 @@ def test_validation_matrix(run):
         st, b = await c.post(m(foo=1, memo=None))
         assert st == 200 and b["decision"] == "APPROVE"
     run(go())
+
+
+def test_organizer_multi_match_policy(run):
+    """Organizer clarification (10 Dec 20:31): strictest decision wins; reason_codes only from matched rules
+    whose decision equals the winning decision. matched_rules keeps every matched rule in evaluation order."""
+    async def go():
+        a = AMT_GTE(1)
+        n = Night("SOM", {"A-1": 10000}, [
+            ("R1", "r1", a, "HOLD", "ACCOUNT_TAKEOVER", False, False),
+            ("R2", "r2", a, "DECLINE", "MULE_ACTIVITY", False, False),
+            ("R3", "r3", a, "APPROVE", "NONE", False, False),
+            ("R4", "r4", a, "DECLINE", "SOCIAL_ENGINEERING_SCAM", False, False),
+            ("R5", "r5", a, "DECLINE", "MULE_ACTIVITY", False, False)])
+        c = n.client
+        await c.post(n.start)
+        st, b = await c.post(n.transfer("2026-12-10T23:00:00+06:00", "A-1", "X-1", 100))
+        assert (b["decision"], b["reason_codes"], b["matched_rules"], b["actions"], b["balance_after"]) == \
+            ("DECLINE", ["MULE_ACTIVITY", "SOCIAL_ENGINEERING_SCAM"], ["R1", "R2", "R3", "R4", "R5"], [], 10000)
+        # HOLD wins over APPROVE: only the HOLD rules' reasons
+        n2 = Night("SOM2", {"A-1": 10000}, [
+            ("Q1", "q1", a, "APPROVE", "CARD_TESTING", False, False),
+            ("Q2", "q2", a, "HOLD", "DORMANT_REACTIVATION", False, False)])
+        await n2.client.post(n2.start)
+        st, b = await n2.client.post(n2.transfer("2026-12-10T23:00:00+06:00", "A-1", "X-1", 100))
+        assert (b["decision"], b["reason_codes"], b["matched_rules"]) == \
+            ("HOLD", ["DORMANT_REACTIVATION"], ["Q1", "Q2"])
+    run(go())

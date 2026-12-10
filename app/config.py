@@ -15,10 +15,12 @@ def _load_dotenv(path=os.path.join(os.path.dirname(os.path.dirname(os.path.abspa
 
 
 _load_dotenv()
-# A1: final decision when several rules match: "severity" (DECLINE > HOLD > APPROVE) or "first".
+# A1 (organizer clarification, 10 Dec 20:31): strictest decision wins, DECLINE > HOLD > APPROVE ("severity").
 DECISION_POLICY = os.environ.get("NW_DECISION_POLICY", "severity")
-# A2: reason codes for several matches: "all_dedupe_drop_none" | "all_raw" | "deciding_only".
-REASON_POLICY = os.environ.get("NW_REASON_POLICY", "all_dedupe_drop_none")
+# A2 (organizer clarification, 10 Dec 20:31): reason_codes only from matched rules whose decision equals the
+# winning decision. Duplicates removed; NONE dropped when another reason is present.
+# Options: "deciding_only" | "all_dedupe_drop_none" | "all_raw".
+REASON_POLICY = os.environ.get("NW_REASON_POLICY", "deciding_only")
 
 MAX_BODY_BYTES = 2 * 1024 * 1024
 REQUEST_CEILING_S = 7.2          # a request never waits longer than this (grader limit 8 s incl. network)
