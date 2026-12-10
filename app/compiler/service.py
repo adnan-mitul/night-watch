@@ -223,12 +223,23 @@ class Compiler:
         masked, literals = mask_literals(text)
         t0 = time.monotonic()
         models = [m for m in config.GROQ_MODELS if m]
-        if config.DUAL_COMPILE and len(models) >= 2:
-            # paid tier: two models in parallel, compare
+        if config.DUAL_COMPILE and len(models) >= 3:
+            # high-limit tier: two different models in parallel; on disagreement a third vote decides
+            def sig(r):
+                return canonical(r[0]["when"]) + json.dumps([r[0][k] for k in ("decision", "reason", "freeze", "stop")])
             jobs = [self._one(models[0], text, masked, literals, deadline, ""),
-                    self._one(models[1], text, masked, literals, deadline, FRAMING_B)]
-            results = await asyncio.gather(*jobs, return_exceptions=True)
+                    self._one(models[2], text, masked, literals, deadline, "")]
+            results = list(await asyncio.gather(*jobs, return_exceptions=True))
             ok = [r for r in results if not isinstance(r, BaseException)]
+            disagree = len(ok) == 2 and sig(ok[0]) != sig(ok[1])
+            if (disagree or len(ok) < 2) and deadline - asyncio.get_running_loop().time() > 2.0:
+                try:
+                    third = await self._one(models[0], text, masked, literals, deadline, FRAMING_B)
+                    ok.append(third)
+                except Exception as e:
+                    results.append(e)
+                if disagree:
+                    print(f"[compiler] A/B disagreed, third vote taken: {text[:80]!r}", flush=True)
         else:
             # rate-limited tier: chain. Next model only if the previous failed or left warnings.
             ok, results = [], []

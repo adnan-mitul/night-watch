@@ -32,7 +32,7 @@ LLM_MAX_CONCURRENCY = int(os.environ.get("NW_LLM_CONCURRENCY", "64"))
 DATA_DIR = os.environ.get("DATA_DIR", "./data")
 JOURNAL_ENABLED = os.environ.get("NW_JOURNAL", "1") == "1"
 
-COMPILER_VERSION = "c3"
+COMPILER_VERSION = "c4"
 PROMPT_VERSION = "p2"
 REGISTRY_VERSION = "r1"
 
@@ -48,6 +48,6 @@ GROQ_MODEL_B = os.environ.get("GROQ_MODEL_B", "openai/gpt-oss-20b")
 GROQ_MODEL_C = os.environ.get("GROQ_MODEL_C", "qwen/qwen3.8-27b")
 GROQ_MODELS = [GROQ_MODEL_A, GROQ_MODEL_B, GROQ_MODEL_C]
 # Free tier = 8000 tokens/min per key per model: chain models instead of calling two at once.
-DUAL_COMPILE = os.environ.get("NW_DUAL_COMPILE", "0") == "1"
+DUAL_COMPILE = os.environ.get("NW_DUAL_COMPILE", "1") == "1"
 # One compile call costs about 3.4k tokens (measured): rest a key/model when fewer remain this minute.
 LLM_TOKENS_PER_CALL = int(os.environ.get("NW_TOKENS_PER_CALL", "3500"))
